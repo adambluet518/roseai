@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LocalRosie – Local AI Game Maker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
+<style>
+  :root {
+    --bg: #0d0f14;
+    --panel: #151920;
+    --border: #252a35;
+    --text: #e6e9f0;
+    --muted: #8b93a7;
+    --accent: #7c5cff;
+    --accent-hover: #9478ff;
+    --success: #3dd68c;
+    --danger: #ff5c7a;
+    --chat-user: #1e2430;
+    --chat-ai: #1a1f2b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  /* Top bar */
+  #topbar {
+    height: 48px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  #topbar .logo {
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: -0.3px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #topbar .logo span { color: var(--accent); }
+  .btn {
+    background: var(--border);
+    color: var(--text);
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.15s;
+  }
+  .btn:hover { background: #323846; }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+  .btn.danger:hover { background: rgba(255,92,122,0.15); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  #status {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #status .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted);
+  }
+  #status.connected .dot { background: var(--success); }
+  /* Main layout */
+  #main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 260px 1fr 1fr;
+    grid-template-rows: 1fr;
+    min-height: 0;
+  }
+  /* Left: Files + Settings */
+  #sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .panel-header {
+    padding: 10px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  #file-tree {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    font-size: 13px;
+  }
+  .file-item {
+    padding: 5px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text);
+  }
+  .file-item:hover { background: rgba(255,255,255,0.05); }
+  .file-item.active { background: rgba(124,92,255,0.2); color: #c4b5ff; }
+  .file-item .icon { opacity: 0.7; font-size: 14px; }
+  #sidebar-bottom {
+    border-top: 1px solid var(--border);
+    padding: 12px;
+  }
+  .field { margin-bottom: 10px; }
+  .field label {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .field input, .field select {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 7px 10px;
+    color: var(--text);
+    font-size: 13px;
+  }
+  .field input:focus, .field select:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  /* Center: Chat */
+  #chat-panel {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    min-height: 0;
+    border-right: 1px solid var(--border);
+  }
+  #chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .msg {
+    max-width: 92%;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 14px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .msg.user {
+    align-self: flex-end;
+    background: var(--chat-user);
+    border: 1px solid var(--border);
+  }
+  .msg.ai {
+    align-self: flex-start;
+    background: var(--chat-ai);
+    border: 1px solid var(--border);
+  }
+  .msg.system {
+    align-self: center;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    padding: 4px 8px;
+  }
+  .msg .meta {
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  #chat-input-area {
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+  }
+  #chat-input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    color: var(--text);
+    font-size: 14px;
+    resize: none;
+    min-height: 48px;
+    max-height: 140px;
+    font-family: inherit;
+  }
+  #chat-input:focus { outline: none; border-color: var(--accent); }
+  #chat-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+    justify-content: flex-end;
+  }
+  /* Right: Editor + Preview */
+  #workspace {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  #tabs {
+    display: flex;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .tab {
+    padding: 10px 18px;
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+  }
+  .tab.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+  }
+  #editor-preview {
+    flex: 1;
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+    min-height: 0;
+  }
+  #editor-container, #preview-container {
+    min-height: 0;
+    position: relative;
+  }
+  #editor-container { border-bottom: 1px solid var(--border); }
+  #preview-frame {
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: #111;
+  }
+  #preview-toolbar {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    gap: 6px;
+    z-index: 5;
+  }
+  .toolbar-btn {
+    background: rgba(0,0,0,0.6);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 5px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .toolbar-btn:hover { background: rgba(0,0,0,0.8); }
+  /* Modal */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.65);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+  .modal-overlay.show { display: flex; }
+  .modal {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    width: 420px;
+    max-width: 90vw;
+    padding: 24px;
+  }
+  .modal h2 { font-size: 18px; margin-bottom: 16px; }
+  .modal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+  /* Loading */
+  .spinner {
+    display: inline-block;
+    width: 14px; height: 14px;
+    border: 2px solid rgba(255,255,255,0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  /* Empty states */
+  .empty {
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+    padding: 24px 12px;
+  }
+  /* Responsive-ish */
+  @media (max-width: 1100px) {
+    #main { grid-template-columns: 220px 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+  <div id="topbar">
+    <div class="logo">Local<span>Rosie</span></div>
+    <button class="btn" id="btn-new" title="New project">New</button>
+    <button class="btn" id="btn-load" title="Load .game file">Load .game</button>
+    <button class="btn" id="btn-save" title="Save as .game">Save .game</button>
+    <button class="btn primary" id="btn-run" title="Refresh preview">▶ Run</button>
+    <div id="status">
+      <span class="dot"></span>
+      <span id="status-text">LLM not connected</span>
+    </div>
+  </div>
+
+  <div id="main">
+    <!-- Sidebar: files + LLM settings -->
+    <div id="sidebar">
+      <div class="panel-header">
+        Files
+        <button class="btn" id="btn-add-file" style="padding:2px 8px;font-size:12px;">+</button>
+      </div>
+      <div id="file-tree"></div>
+      <div id="sidebar-bottom">
+        <div class="field">
+          <label>LLM Base URL</label>
+          <input id="llm-url" value="http://localhost:11434/v1" placeholder="http://localhost:11434/v1">
+        </div>
+        <div class="field">
+          <label>Model</label>
+          <input id="llm-model" value="llama3.2" placeholder="llama3.2 / qwen2.5-coder etc">
+        </div>
+        <div class="field">
+          <label>API Key (optional)</label>
+          <input id="llm-key" type="password" placeholder="leave blank for local">
+        </div>
+        <button class="btn primary" id="btn-test-llm" style="width:100%;">Test Connection</button>
+      </div>
+    </div>
+
+    <!-- Chat -->
+    <div id="chat-panel">
+      <div class="panel-header">Chat with Rosie</div>
+      <div id="chat-messages">
+        <div class="msg system">Describe a game or ask for changes. Rosie will create and edit files.</div>
+      </div>
+      <div id="chat-input-area">
+        <textarea id="chat-input" placeholder="e.g. Make a 2D platformer with a jumping character and coins..." rows="2"></textarea>
+        <div id="chat-actions">
+          <button class="btn" id="btn-clear-chat">Clear</button>
+          <button class="btn primary" id="btn-send">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Editor + Preview -->
+    <div id="workspace">
+      <div id="tabs">
+        <div class="tab active" data-tab="split">Code + Preview</div>
+        <div class="tab" data-tab="code">Code only</div>
+        <div class="tab" data-tab="preview">Preview only</div>
+      </div>
+      <div id="editor-preview">
+        <div id="editor-container"></div>
+        <div id="preview-container">
+          <div id="preview-toolbar">
+            <button class="toolbar-btn" id="btn-reload-preview">Reload</button>
+          </div>
+          <iframe id="preview-frame" sandbox="allow-scripts allow-same-origin"></iframe>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- New file modal -->
+  <div class="modal-overlay" id="modal-newfile">
+    <div class="modal">
+      <h2>New File</h2>
+      <div class="field">
+        <label>Path (e.g. js/player.js or assets/sprite.png)</label>
+        <input id="newfile-path" placeholder="index.html">
+      </div>
+      <div class="actions">
+        <button class="btn" id="modal-cancel">Cancel</button>
+        <button class="btn primary" id="modal-create">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" id="file-input" accept=".game,.zip" style="display:none">
+
+<script>
+// ========== State ==========
+const state = {
+  files: {},          // path -> { content: string|ArrayBuffer, type: 'text'|'binary' }
+  openFile: null,
+  chatHistory: [],
+  editor: null,
+  projectName: 'untitled',
+  dirty: false
+};
+
+const DEFAULT_FILES = {
+  'index.html': {
+    type: 'text',
+    content: `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>My Game</title>
+  <style>
+    body { margin: 0; background: #1a1a2e; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: sans-serif; color: #eee; }
+    canvas { background: #16213e; border-radius: 8px; box-shadow: 0 0 40px rgba(0,0,0,0.5); }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="800" height="450"></canvas>
+  <script src="main.js"><\/script>
+</body>
+</html>`
+  },
+  'main.js': {
+    type: 'text',
+    content: `// Simple starter – replace with AI-generated game
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let x = 100, y = 200, vy = 0, onGround = false;
+const keys = {};
+
+window.addEventListener('keydown', e => keys[e.key] = true);
+window.addEventListener('keyup', e => keys[e.key] = false);
+
+function loop() {
+  // physics
+  vy += 0.6;
+  y += vy;
+  if (y > 380) { y = 380; vy = 0; onGround = true; }
+  if (keys['ArrowLeft'] || keys['a']) x -= 4;
+  if (keys['ArrowRight'] || keys['d']) x += 4;
+  if ((keys['ArrowUp'] || keys['w'] || keys[' ']) && onGround) { vy = -12; onGround = false; }
+  x = Math.max(20, Math.min(780, x));
+
+  // draw
+  ctx.fillStyle = '#0f3460';
+  ctx.fillRect(0, 0, 800, 450);
+  ctx.fillStyle = '#e94560';
+  ctx.beginPath();
+  ctx.arc(x, y, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#533483';
+  ctx.fillRect(0, 400, 800, 50);
+
+  ctx.fillStyle = '#fff';
+  ctx.font = '16px sans-serif';
+  ctx.fillText('Arrow keys / WASD to move & jump', 20, 30);
+
+  requestAnimationFrame(loop);
+}
+loop();`
+  }
+};
+
+// ========== Persistence (IndexedDB) ==========
+const DB_NAME = 'localrosie';
+const DB_STORE = 'project';
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore(DB_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveToDB() {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).put({
+      files: state.files,
+      projectName: state.projectName,
+      chatHistory: state.chatHistory,
+      llm: {
+        url: document.getElementById('llm-url').value,
+        model: document.getElementById('llm-model').value,
+        key: document.getElementById('llm-key').value
+      }
+    }, 'current');
+    await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = rej; });
+  } catch (e) { console.warn('DB save failed', e); }
+}
+
+async function loadFromDB() {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(DB_STORE, 'readonly');
+    const req = tx.objectStore(DB_STORE).get('current');
+    const data = await new Promise((res, rej) => {
+      req.onsuccess = () => res(req.result);
+      req.onerror = () => rej(req.error);
+    });
+    if (data) {
+      state.files = data.files || {};
+      state.projectName = data.projectName || 'untitled';
+      state.chatHistory = data.chatHistory || [];
+      if (data.llm) {
+        document.getElementById('llm-url').value = data.llm.url || '';
+        document.getElementById('llm-model').value = data.llm.model || '';
+        document.getElementById('llm-key').value = data.llm.key || '';
+      }
+      return true;
+    }
+  } catch (e) { console.warn('DB load failed', e); }
+  return false;
+}
+
+// ========== File system helpers ==========
+function getFileList() {
+  return Object.keys(state.files).sort();
+}
+
+function renderFileTree() {
+  const tree = document.getElementById('file-tree');
+  const list = getFileList();
+  if (!list.length) {
+    tree.innerHTML = '<div class="empty">No files yet</div>';
+    return;
+  }
+  tree.innerHTML = list.map(p => {
+    const isActive = p === state.openFile ? 'active' : '';
+    const icon = p.endsWith('.html') ? '📄' : p.endsWith('.js') ? '📜' : p.endsWith('.css') ? '🎨' : p.endsWith('.json') ? '📋' : '📁';
+    return `<div class="file-item ${isActive}" data-path="${p}"><span class="icon">${icon}</span>${p}</div>`;
+  }).join('');
+  tree.querySelectorAll('.file-item').forEach(el => {
+    el.onclick = () => openFile(el.dataset.path);
+  });
+}
+
+function openFile(path) {
+  if (!state.files[path]) return;
+  state.openFile = path;
+  renderFileTree();
+  const f = state.files[path];
+  if (f.type === 'text' && state.editor) {
+    const lang = path.endsWith('.html') ? 'html' :
+                 path.endsWith('.js') ? 'javascript' :
+                 path.endsWith('.css') ? 'css' :
+                 path.endsWith('.json') ? 'json' : 'plaintext';
+    monaco.editor.setModelLanguage(state.editor.getModel(), lang);
+    state.editor.setValue(f.content);
+  }
+}
+
+function setFile(path, content, type = 'text') {
+  state.files[path] = { content, type };
+  state.dirty = true;
+  renderFileTree();
+  if (path === state.openFile && type === 'text' && state.editor) {
+    state.editor.setValue(content);
+  }
+  saveToDB();
+}
+
+function deleteFile(path) {
+  delete state.files[path];
+  if (state.openFile === path) {
+    state.openFile = null;
+    if (state.editor) state.editor.setValue('');
+  }
+  renderFileTree();
+  saveToDB();
+}
+
+// ========== Preview ==========
+function buildPreviewHTML() {
+  // Prefer index.html as entry
+  let html = state.files['index.html']?.content;
+  if (!html) {
+    // fallback: simple page that runs main.js if present
+    html = `<!DOCTYPE html><html><body style="margin:0;background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh">
+      <div>No index.html found. Create one or ask Rosie to start a game.</div>
+      ${state.files['main.js'] ? '<script src="main.js"><\/script>' : ''}
+    </body></html>`;
+  }
+
+  // Rewrite relative script/link/src to blob URLs from our virtual FS
+  const blobMap = {};
+  for (const [path, f] of Object.entries(state.files)) {
+    if (f.type === 'text') {
+      const mime = path.endsWith('.js') ? 'application/javascript' :
+                   path.endsWith('.css') ? 'text/css' :
+                   path.endsWith('.html') ? 'text/html' :
+                   path.endsWith('.json') ? 'application/json' : 'text/plain';
+      blobMap[path] = URL.createObjectURL(new Blob([f.content], { type: mime }));
+    } else if (f.type === 'binary') {
+      blobMap[path] = URL.createObjectURL(new Blob([f.content]));
+    }
+  }
+
+  // crude rewrite of src/href that point to our files
+  html = html.replace(/(src|href)=["']([^"']+)["']/gi, (m, attr, url) => {
+    // strip leading ./
+    const clean = url.replace(/^\.\//, '');
+    if (blobMap[clean]) return `${attr}="${blobMap[clean]}"`;
+    return m;
+  });
+
+  return html;
+}
+
+function refreshPreview() {
+  const frame = document.getElementById('preview-frame');
+  const html = buildPreviewHTML();
+  frame.srcdoc = html;
+}
+
+// ========== .game (ZIP) ==========
+async function saveGameFile() {
+  const zip = new JSZip();
+  for (const [path, f] of Object.entries(state.files)) {
+    if (f.type === 'text') zip.file(path, f.content);
+    else zip.file(path, f.content);
+  }
+  // also save a meta.json
+  zip.file('_meta.json', JSON.stringify({
+    name: state.projectName,
+    created: new Date().toISOString(),
+    generator: 'LocalRosie'
+  }, null, 2));
+
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (state.projectName || 'game') + '.game';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+async function loadGameFile(file) {
+  const zip = await JSZip.loadAsync(file);
+  const newFiles = {};
+  for (const [path, entry] of Object.entries(zip.files)) {
+    if (entry.dir) continue;
+    if (path === '_meta.json') {
+      try {
+        const meta = JSON.parse(await entry.async('string'));
+        state.projectName = meta.name || 'untitled';
+      } catch {}
+      continue;
+    }
+    // detect text vs binary roughly
+    const isText = /\.(html?|js|css|json|txt|md|svg)$/i.test(path);
+    if (isText) {
+      newFiles[path] = { type: 'text', content: await entry.async('string') };
+    } else {
+      newFiles[path] = { type: 'binary', content: await entry.async('arraybuffer') };
+    }
+  }
+  state.files = newFiles;
+  state.openFile = null;
+  renderFileTree();
+  const first = getFileList().find(p => p.endsWith('.html') || p.endsWith('.js')) || getFileList()[0];
+  if (first) openFile(first);
+  refreshPreview();
+  saveToDB();
+  addSystemMessage(`Loaded project (${Object.keys(newFiles).length} files)`);
+}
+
+// ========== LLM ==========
+function getLLMConfig() {
+  return {
+    url: document.getElementById('llm-url').value.replace(/\/$/, ''),
+    model: document.getElementById('llm-model').value.trim(),
+    key: document.getElementById('llm-key').value.trim()
+  };
+}
+
+async function testLLM() {
+  const cfg = getLLMConfig();
+  const status = document.getElementById('status');
+  const statusText = document.getElementById('status-text');
+  statusText.textContent = 'Testing...';
+  try {
+    const res = await fetch(`${cfg.url}/models`, {
+      headers: cfg.key ? { Authorization: `Bearer ${cfg.key}` } : {}
+    });
+    if (!res.ok) throw new Error(res.status + ' ' + res.statusText);
+    status.classList.add('connected');
+    statusText.textContent = 'Connected · ' + cfg.model;
+    addSystemMessage('LLM connected successfully.');
+  } catch (e) {
+    // try a minimal chat completion as fallback
+    try {
+      const res = await fetch(`${cfg.url}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(cfg.key ? { Authorization: `Bearer ${cfg.key}` } : {})
+        },
+        body: JSON.stringify({
+          model: cfg.model,
+          messages: [{ role: 'user', content: 'ping' }],
+          max_tokens: 5
+        })
+      });
+      if (!res.ok) throw new Error(await res.text());
+      status.classList.add('connected');
+      statusText.textContent = 'Connected · ' + cfg.model;
+      addSystemMessage('LLM connected (via chat endpoint).');
+    } catch (e2) {
+      status.classList.remove('connected');
+      statusText.textContent = 'Connection failed';
+      addSystemMessage('Could not reach LLM: ' + e2.message + '\nMake sure Ollama / LM Studio is running and CORS is allowed.');
+    }
+  }
+  saveToDB();
+}
+
+function buildSystemPrompt() {
+  const fileList = getFileList();
+  let filesSummary = fileList.map(p => {
+    const f = state.files[p];
+    if (f.type !== 'text') return `- ${p} (binary)`;
+    const preview = f.content.slice(0, 400).replace(/\n/g, '↵');
+    return `- ${p} (${f.content.length} chars)\n  Preview: ${preview}${f.content.length > 400 ? '...' : ''}`;
+  }).join('\n');
+
+  return `You are Rosie, an expert AI game developer assistant working inside LocalRosie.
+Your job is to create and improve browser games (HTML/CSS/JS, Canvas, simple Phaser-like or pure JS games).
+
+Current project files:
+${filesSummary || '(empty project)'}
+
+IMPORTANT RULES:
+1. When you need to create or change files, reply with one or more FILE blocks in this exact format:
+
+<<<FILE path="filename.ext">>>
+file contents here
+<<<END>>>
+
+You can output multiple FILE blocks in one response.
+2. Always keep the game playable. Prefer pure JS + Canvas or simple HTML structure unless the user asks for a library.
+3. If the user asks for a new game, create at least index.html and main.js (or equivalent).
+4. Be concise in chat text. Put the bulk of the work in the FILE blocks.
+5. You can also just talk if no file changes are needed.
+6. Never invent binary assets; describe them or use colored shapes / emoji / CSS instead.
+7. After writing files, the environment will automatically update the preview.
+
+Respond now as Rosie.`;
+}
+
+async function sendToLLM(userMessage) {
+  const cfg = getLLMConfig();
+  const messages = [
+    { role: 'system', content: buildSystemPrompt() },
+    ...state.chatHistory.slice(-12), // keep context short
+    { role: 'user', content: userMessage }
+  ];
+
+  const res = await fetch(`${cfg.url}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(cfg.key ? { Authorization: `Bearer ${cfg.key}` } : {})
+    },
+    body: JSON.stringify({
+      model: cfg.model,
+      messages,
+      temperature: 0.4,
+      max_tokens: 4096
+    })
+  });
+
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(err || res.statusText);
+  }
+  const data = await res.json();
+  const content = data.choices?.[0]?.message?.content || '';
+  return content;
+}
+
+function applyFileBlocks(text) {
+  const re = /<<<FILE\s+path="([^"]+)"\s*>>>\n?([\s\S]*?)<<<END>>>/g;
+  let match;
+  let count = 0;
+  while ((match = re.exec(text)) !== null) {
+    const path = match[1].trim();
+    const content = match[2].replace(/^\n/, '').replace(/\n$/, '');
+    setFile(path, content, 'text');
+    count++;
+  }
+  if (count > 0) {
+    refreshPreview();
+    // open the most recently written interesting file
+    const lastHtml = Object.keys(state.files).filter(p => p.endsWith('.html')).pop();
+    const lastJs = Object.keys(state.files).filter(p => p.endsWith('.js')).pop();
+    if (lastJs) openFile(lastJs);
+    else if (lastHtml) openFile(lastHtml);
+  }
+  return count;
+}
+
+function stripFileBlocks(text) {
+  return text.replace(/<<<FILE\s+path="[^"]+"\s*>>>[\s\S]*?<<<END>>>/g, '').trim();
+}
+
+// ========== Chat UI ==========
+function addMessage(role, text) {
+  const box = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  if (role === 'user') {
+    div.innerHTML = `<div class="meta">You</div>${escapeHtml(text)}`;
+  } else if (role === 'ai') {
+    div.innerHTML = `<div class="meta">Rosie</div>${escapeHtml(text)}`;
+  } else {
+    div.textContent = text;
+  }
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function addSystemMessage(text) {
+  addMessage('system', text);
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+async function handleSend() {
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  addMessage('user', text);
+  state.chatHistory.push({ role: 'user', content: text });
+
+  const sendBtn = document.getElementById('btn-send');
+  sendBtn.disabled = true;
+  sendBtn.innerHTML = '<span class="spinner"></span> Thinking';
+
+  try {
+    const reply = await sendToLLM(text);
+    const applied = applyFileBlocks(reply);
+    const clean = stripFileBlocks(reply) || (applied ? `Updated ${applied} file(s).` : '(no text reply)');
+    addMessage('ai', clean);
+    state.chatHistory.push({ role: 'assistant', content: reply });
+    saveToDB();
+  } catch (e) {
+    addSystemMessage('Error: ' + e.message);
+  } finally {
+    sendBtn.disabled = false;
+    sendBtn.textContent = 'Send';
+  }
+}
+
+// ========== Editor ==========
+function initEditor() {
+  require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs' } });
+  require(['vs/editor/editor.main'], function () {
+    state.editor = monaco.editor.create(document.getElementById('editor-container'), {
+      value: '',
+      language: 'javascript',
+      theme: 'vs-dark',
+      automaticLayout: true,
+      fontSize: 13,
+      minimap: { enabled: false },
+      scrollBeyondLastLine: false,
+      wordWrap: 'on'
+    });
+    state.editor.onDidChangeModelContent(() => {
+      if (state.openFile && state.files[state.openFile]?.type === 'text') {
+        state.files[state.openFile].content = state.editor.getValue();
+        state.dirty = true;
+        // debounce save
+        clearTimeout(window._saveTimer);
+        window._saveTimer = setTimeout(saveToDB, 800);
+      }
+    });
+  });
+}
+
+// ========== Tabs ==========
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.onclick = () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    const mode = tab.dataset.tab;
+    const ep = document.getElementById('editor-preview');
+    const ed = document.getElementById('editor-container');
+    const pr = document.getElementById('preview-container');
+    if (mode === 'code') {
+      ep.style.gridTemplateRows = '1fr 0';
+      pr.style.display = 'none';
+      ed.style.display = 'block';
+    } else if (mode === 'preview') {
+      ep.style.gridTemplateRows = '0 1fr';
+      ed.style.display = 'none';
+      pr.style.display = 'block';
+    } else {
+      ep.style.gridTemplateRows = '1fr 1fr';
+      ed.style.display = 'block';
+      pr.style.display = 'block';
+    }
+  };
+});
+
+// ========== Wire up ==========
+document.getElementById('btn-send').onclick = handleSend;
+document.getElementById('chat-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    handleSend();
+  }
+});
+document.getElementById('btn-clear-chat').onclick = () => {
+  state.chatHistory = [];
+  document.getElementById('chat-messages').innerHTML = '';
+  addSystemMessage('Chat cleared.');
+  saveToDB();
+};
+document.getElementById('btn-run').onclick = refreshPreview;
+document.getElementById('btn-reload-preview').onclick = refreshPreview;
+document.getElementById('btn-test-llm').onclick = testLLM;
+document.getElementById('btn-save').onclick = saveGameFile;
+document.getElementById('btn-load').onclick = () => document.getElementById('file-input').click();
+document.getElementById('file-input').onchange = e => {
+  const f = e.target.files[0];
+  if (f) loadGameFile(f);
+  e.target.value = '';
+};
+document.getElementById('btn-new').onclick = () => {
+  if (!confirm('Start a new project? Unsaved changes in memory will be lost (current project is auto-saved in browser).')) return;
+  state.files = JSON.parse(JSON.stringify(DEFAULT_FILES));
+  state.projectName = 'untitled';
+  state.chatHistory = [];
+  document.getElementById('chat-messages').innerHTML = '';
+  addSystemMessage('New project created with starter files.');
+  renderFileTree();
+  openFile('main.js');
+  refreshPreview();
+  saveToDB();
+};
+document.getElementById('btn-add-file').onclick = () => {
+  document.getElementById('modal-newfile').classList.add('show');
+  document.getElementById('newfile-path').value = '';
+  document.getElementById('newfile-path').focus();
+};
+document.getElementById('modal-cancel').onclick = () => {
+  document.getElementById('modal-newfile').classList.remove('show');
+};
+document.getElementById('modal-create').onclick = () => {
+  const path = document.getElementById('newfile-path').value.trim();
+  if (!path) return;
+  setFile(path, path.endsWith('.html') ? '<!DOCTYPE html>\n<html>\n<head><title></title></head>\n<body>\n</body>\n</html>' :
+               path.endsWith('.js') ? '// ' + path + '\n' :
+               path.endsWith('.css') ? '/* ' + path + ' */\n' : '', 'text');
+  openFile(path);
+  document.getElementById('modal-newfile').classList.remove('show');
+};
+
+// ========== Boot ==========
+(async function init() {
+  initEditor();
+  const loaded = await loadFromDB();
+  if (!loaded || !Object.keys(state.files).length) {
+    state.files = JSON.parse(JSON.stringify(DEFAULT_FILES));
+  }
+  renderFileTree();
+  // restore chat
+  state.chatHistory.forEach(m => {
+    if (m.role === 'user') addMessage('user', m.content);
+    else if (m.role === 'assistant') {
+      const clean = stripFileBlocks(m.content) || '(file changes)';
+      addMessage('ai', clean);
+    }
+  });
+  setTimeout(() => {
+    const first = getFileList().find(p => p.endsWith('.js')) || getFileList()[0];
+    if (first) openFile(first);
+    refreshPreview();
+  }, 400);
+  addSystemMessage(loaded ? 'Project restored from browser storage.' : 'Ready. Connect your local LLM and describe a game.');
+})();
+</script>
+</body>
+</html>
